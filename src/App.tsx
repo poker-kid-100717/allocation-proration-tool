@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from "react";
-import { prorate, validateInput, type ProrationInput, type ProrationResult } from "./lib/prorate";
+import { useEffect, useState, type FormEvent } from "react";
+import { explainProration, prorate, validateInput, type ProrationExplanation, type ProrationInput, type ProrationResult } from "./lib/prorate";
 
 const browserDemo = import.meta.env.MODE === "demo";
 
@@ -34,7 +34,7 @@ export default function App() {
   const [investors, setInvestors] = useState<InvestorRow[]>(() => example().investors);
   // Results keep the allocation they were computed for, so editing the form
   // afterwards never mislabels them.
-  const [results, setResults] = useState<{ allocation: number; amounts: ProrationResult } | null>(null);
+  const [results, setResults] = useState<{ allocation: number; amounts: ProrationResult; explanation: ProrationExplanation } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -62,7 +62,7 @@ export default function App() {
         if (!res.ok) throw new Error(data.error ?? `Request failed (${res.status})`);
         amounts = data;
       }
-      setResults({ allocation: validated.value.allocation_amount, amounts });
+      setResults({ allocation: validated.value.allocation_amount, amounts, explanation: explainProration(validated.value) });
     } catch (err) {
       setResults(null);
       setError(err instanceof Error ? err.message : "Something went wrong.");
@@ -82,6 +82,12 @@ export default function App() {
     setInvestors(sample.investors);
     void calculate(toInput(sample.allocation, sample.investors));
   };
+
+  // The public demo opens on the worked example, so a first-time visitor sees a result immediately.
+  useEffect(() => {
+    if (browserDemo) tryDemo();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const totalAllocated = results ? Object.values(results.amounts).reduce((a, b) => a + b, 0) : 0;
 
@@ -177,6 +183,7 @@ export default function App() {
           <p className="total">
             Allocated {currency.format(totalAllocated)} of {currency.format(results.allocation)}
           </p>
+          <Explanation explanation={results.explanation} allocation={results.allocation} amounts={results.amounts} />
           <p className="demo-note">Displayed amounts are rounded for readability; the engine uses floating-point arithmetic and does not implement cent-exact settlement.</p>
         </section>
       )}
@@ -185,5 +192,75 @@ export default function App() {
         <a href="https://github.com/poker-kid-100717/allocation-proration-tool">Source on GitHub</a>
       </footer>
     </main>
+  );
+}
+
+const exact = (n: number) => (Number.isInteger(n) ? n.toString() : n.toFixed(6).replace(/0+$/, ""));
+const pct = (n: number) => `${(n * 100).toFixed(2).replace(/\.?0+$/, "")}%`;
+
+/** Shows each capping round and two ways to check the total. */
+function Explanation({ explanation, allocation, amounts }: { explanation: ProrationExplanation; allocation: number; amounts: ProrationResult }) {
+  const entries = Object.entries(amounts);
+  const exactSum = entries.reduce((a, [, v]) => a + v, 0);
+  const roundedCents = entries.reduce((a, [, v]) => a + Math.round(v * 100), 0);
+  return (
+    <div className="explain">
+      <h3>How it was calculated</h3>
+      {explanation.fullyFunded ? (
+        <p>Total requests fit within the allocation, so every investor receives exactly what they requested.</p>
+      ) : (
+        <ol className="rounds">
+          {explanation.rounds.map((r) => {
+            const capped = r.shares.filter((s) => s.capped);
+            return (
+              <li key={r.round}>
+                <p>
+                  <strong>Round {r.round}:</strong> split {currency.format(r.remaining)} by historical average
+                  (total {exact(r.totalAverage)}).
+                </p>
+                <div className="table-wrap">
+                  <table>
+                    <thead><tr><th>Investor</th><th>Average</th><th>Weight</th><th>Share</th><th>Requested</th><th></th></tr></thead>
+                    <tbody>
+                      {r.shares.map((s) => (
+                        <tr key={s.name} className={s.capped ? "capped" : ""}>
+                          <td>{s.name}</td><td>{exact(s.average)}</td><td>{pct(s.weight)}</td>
+                          <td>{exact(s.share)}</td><td>{exact(s.requested)}</td>
+                          <td>{s.capped ? `Capped at ${exact(s.requested)}` : "Keeps share"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {capped.length > 0 ? (
+                  <p className="note">
+                    {capped.map((s) => s.name).join(", ")} would receive at least the amount requested, so{" "}
+                    {capped.length === 1 ? "it is" : "they are"} capped at the request and the rest
+                    ({currency.format(r.remaining - capped.reduce((a, s) => a + s.requested, 0))}) is split again.
+                  </p>
+                ) : (
+                  <p className="note">No share exceeds its request, so these are the final amounts.</p>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      <h3>Check the total</h3>
+      <ul className="checks">
+        <li>
+          Exact amounts: {entries.map(([, v]) => exact(v)).join(" + ")} = <strong>{exact(exactSum)}</strong>
+          {Math.abs(exactSum - Math.min(allocation, exactSum)) < 1e-9 && Math.abs(exactSum - allocation) < 1e-6 ? " (equals the allocation)" : ""}
+        </li>
+        <li>
+          Rounded to cents: {entries.map(([, v]) => currency.format(Math.round(v * 100) / 100)).join(" + ")} ={" "}
+          <strong>{currency.format(roundedCents / 100)}</strong>
+          {roundedCents !== Math.round(allocation * 100) && Math.abs(exactSum - allocation) < 1e-6
+            ? ` (rounding leaves ${currency.format(Math.abs(Math.round(allocation * 100) - roundedCents) / 100)} to assign by your own rule)`
+            : ""}
+        </li>
+        <li>No investor receives more than requested.</li>
+      </ul>
+    </div>
   );
 }

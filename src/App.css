@@ -230,3 +230,17 @@ footer a {
 .demo-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 20px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
 .demo-banner p { color: var(--muted); margin: 6px 0 0; font-size: 0.9rem; line-height: 1.5; }
 .demo-note { font-size: 0.82rem; color: var(--muted); line-height: 1.5; margin: 12px 0 24px; }
+
+.explain { margin-top: 1.25rem; border-top: 1px solid #e5e7eb; padding-top: 1rem; }
+.explain h3 { font-size: 1rem; margin: 0.75rem 0 0.5rem; }
+.rounds { padding-left: 1.2rem; margin: 0; }
+.rounds li { margin-bottom: 0.9rem; }
+.rounds p { margin: 0.25rem 0; }
+.table-wrap { overflow-x: auto; }
+.explain table { border-collapse: collapse; width: 100%; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+.explain th, .explain td { text-align: left; padding: 0.3rem 0.5rem; border-bottom: 1px solid #eef0f3; white-space: nowrap; }
+.explain tr.capped td { background: #fff7e6; }
+.explain .note { font-size: 0.9rem; color: #4b5563; }
+.checks { padding-left: 1.2rem; margin: 0; font-variant-numeric: tabular-nums; }
+.checks li { margin: 0.2rem 0; }
+@media (prefers-color-scheme: dark) { .explain tr.capped td { background: #3a2f10; } .explain th, .explain td { border-color: #333; } .explain .note { color: #a1a1aa; } }
