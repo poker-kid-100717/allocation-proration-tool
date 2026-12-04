@@ -105,3 +105,77 @@ export function validateInput(body: unknown): ValidationResult {
 
   return { ok: true, value: { allocation_amount, investor_amounts: investor_amounts as InvestorRequest[] } };
 }
+
+/** One pass of the capping loop, for showing a reviewer how the result was reached. */
+export interface ProrationRound {
+  round: number;
+  /** allocation still to distribute at the start of the round */
+  remaining: number;
+  totalAverage: number;
+  shares: {
+    name: string;
+    average: number;
+    requested: number;
+    /** fraction of `remaining` this investor is entitled to this round */
+    weight: number;
+    share: number;
+    capped: boolean;
+  }[];
+}
+
+export interface ProrationExplanation {
+  /** true when total requests fit, so everyone simply gets their request */
+  fullyFunded: boolean;
+  rounds: ProrationRound[];
+  result: ProrationResult;
+}
+
+/**
+ * Same algorithm as `prorate`, recording each round. `explainProration(x).result` always equals `prorate(x)`
+ * (a test enforces this), so the explanation can never disagree with the numbers it explains.
+ */
+export function explainProration({ allocation_amount, investor_amounts }: ProrationInput): ProrationExplanation {
+  const result: ProrationResult = Object.create(null);
+  for (const inv of investor_amounts) result[inv.name] = 0;
+  const rounds: ProrationRound[] = [];
+
+  const totalRequested = investor_amounts.reduce((sum, inv) => sum + inv.requested_amount, 0);
+  if (totalRequested <= allocation_amount) {
+    for (const inv of investor_amounts) result[inv.name] = inv.requested_amount;
+    return { fullyFunded: true, rounds, result };
+  }
+
+  let remaining = allocation_amount;
+  let eligible = investor_amounts.filter((inv) => inv.requested_amount > 0);
+
+  while (eligible.length > 0 && remaining > 0) {
+    const totalAverage = eligible.reduce((sum, inv) => sum + inv.average_amount, 0);
+    const weight = (inv: InvestorRequest) =>
+      totalAverage > 0 ? inv.average_amount / totalAverage : 1 / eligible.length;
+    const capped = eligible.filter((inv) => remaining * weight(inv) >= inv.requested_amount);
+    rounds.push({
+      round: rounds.length + 1,
+      remaining,
+      totalAverage,
+      shares: eligible.map((inv) => ({
+        name: inv.name,
+        average: inv.average_amount,
+        requested: inv.requested_amount,
+        weight: weight(inv),
+        share: remaining * weight(inv),
+        capped: capped.includes(inv),
+      })),
+    });
+
+    if (capped.length === 0) {
+      for (const inv of eligible) result[inv.name] = remaining * weight(inv);
+      return { fullyFunded: false, rounds, result };
+    }
+    for (const inv of capped) {
+      result[inv.name] = inv.requested_amount;
+      remaining -= inv.requested_amount;
+    }
+    eligible = eligible.filter((inv) => !capped.includes(inv));
+  }
+  return { fullyFunded: false, rounds, result };
+}
